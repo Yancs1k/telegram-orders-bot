@@ -69,7 +69,7 @@ contact_keyboard = ReplyKeyboardMarkup(
 async def start(message: Message, state: FSMContext):
     await state.clear()
     await message.answer(
-        "Привет! Это бот для оформления заказа на разработку.\\n\\n"
+        "Привет! Это бот для оформления заказа на разработку.\n\n"
         "Я помогу отправить заявку разработчику. Выберите, что вам нужно:",
         reply_markup=services_keyboard,
     )
@@ -90,7 +90,7 @@ async def choose_service(callback: CallbackQuery, state: FSMContext):
     await state.update_data(service=service)
     await state.set_state(OrderForm.details)
     await callback.message.answer(
-        f"Вы выбрали: {service}.\\n\\nОпишите, что именно нужно сделать. "
+        f"Вы выбрали: {service}.\n\nОпишите, что именно нужно сделать. "
         "Чем подробнее описание, тем лучше. Для отмены отправьте /cancel."
     )
     await callback.answer()
@@ -141,12 +141,12 @@ async def finish_order(message: Message, state: FSMContext, contact: str):
     full_name = " ".join(x for x in [user.first_name, user.last_name] if x) or "не указано"
 
     order_text = (
-        "🆕 <b>Новая заявка</b>\\n\\n"
-        f"🧩 <b>Услуга:</b> {escape_html(data.get('service', 'Не указана'))}\\n"
-        f"📝 <b>Описание:</b> {escape_html(data.get('details', ''))}\\n"
-        f"📞 <b>Контакт:</b> {escape_html(contact)}\\n\\n"
-        f"👤 <b>Клиент:</b> {escape_html(full_name)}\\n"
-        f"🔗 <b>Telegram:</b> {escape_html(username)}\\n"
+        "🆕 <b>Новая заявка</b>\n\n"
+        f"🧩 <b>Услуга:</b> {escape_html(data.get('service', 'Не указана'))}\n"
+        f"📝 <b>Описание:</b> {escape_html(data.get('details', ''))}\n"
+        f"📞 <b>Контакт:</b> {escape_html(contact)}\n\n"
+        f"👤 <b>Клиент:</b> {escape_html(full_name)}\n"
+        f"🔗 <b>Telegram:</b> {escape_html(username)}\n"
         f"🆔 <b>ID:</b> <code>{user.id}</code>"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
