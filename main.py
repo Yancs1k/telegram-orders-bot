@@ -17,7 +17,10 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-ADMIN_ID = int(os.getenv("ADMIN_ID", "1837590993"))
+ADMIN_ID_VALUE = os.getenv("ADMIN_ID")
+if not ADMIN_ID_VALUE:
+    raise RuntimeError("ADMIN_ID is missing. Add your numeric Telegram ID to the hosting environment variables.")
+ADMIN_ID = int(ADMIN_ID_VALUE)
 
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN is missing. Add it to the hosting service environment variables.")
