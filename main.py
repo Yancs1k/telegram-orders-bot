@@ -1,7 +1,9 @@
 import asyncio
 import logging
 import os
+import secrets
 
+from aiohttp import web
 from aiogram import Bot, Dispatcher, F
 from aiogram.filters import CommandStart, Command
 from aiogram.fsm.context import FSMContext
@@ -12,6 +14,7 @@ from aiogram.types import (
     ReplyKeyboardMarkup, KeyboardButton, ReplyKeyboardRemove
 )
 from aiogram.exceptions import TelegramBadRequest
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -24,6 +27,16 @@ ADMIN_ID = int(ADMIN_ID_VALUE)
 
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN is missing. Add it to the hosting service environment variables.")
+
+# Render provides the public HTTPS address automatically for Web Services.
+BASE_WEBHOOK_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+if not BASE_WEBHOOK_URL.startswith("https://"):
+    raise RuntimeError("RENDER_EXTERNAL_URL is missing. Deploy this bot as a Render Web Service.")
+
+WEBHOOK_PATH = "/telegram-webhook"
+# A fresh secret is generated on each start and registered with Telegram.
+WEBHOOK_SECRET = secrets.token_urlsafe(32)
+PORT = int(os.getenv("PORT", "10000"))
 
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
@@ -45,7 +58,7 @@ services_keyboard = InlineKeyboardMarkup(inline_keyboard=[
 contact_keyboard = ReplyKeyboardMarkup(
     keyboard=[
         [KeyboardButton(text="📲 Отправить мой номер", request_contact=True)],
-        [KeyboardButton(text="Пропустить и указать @username",)]
+        [KeyboardButton(text="Пропустить и указать @username")],
     ],
     resize_keyboard=True,
     one_time_keyboard=True,
@@ -56,7 +69,7 @@ contact_keyboard = ReplyKeyboardMarkup(
 async def start(message: Message, state: FSMContext):
     await state.clear()
     await message.answer(
-        "Привет! Это бот для оформления заказа на разработку.\n\n"
+        "Привет! Это бот для оформления заказа на разработку.\\n\\n"
         "Я помогу отправить заявку разработчику. Выберите, что вам нужно:",
         reply_markup=services_keyboard,
     )
@@ -65,8 +78,10 @@ async def start(message: Message, state: FSMContext):
 @dp.message(Command("cancel"))
 async def cancel(message: Message, state: FSMContext):
     await state.clear()
-    await message.answer("Оформление заявки отменено. Чтобы начать заново, отправьте /start.",
-                         reply_markup=ReplyKeyboardRemove())
+    await message.answer(
+        "Оформление заявки отменено. Чтобы начать заново, отправьте /start.",
+        reply_markup=ReplyKeyboardRemove(),
+    )
 
 
 @dp.callback_query(F.data.startswith("service:"))
@@ -75,7 +90,7 @@ async def choose_service(callback: CallbackQuery, state: FSMContext):
     await state.update_data(service=service)
     await state.set_state(OrderForm.details)
     await callback.message.answer(
-        f"Вы выбрали: {service}.\n\nОпишите, что именно нужно сделать. "
+        f"Вы выбрали: {service}.\\n\\nОпишите, что именно нужно сделать. "
         "Чем подробнее описание, тем лучше. Для отмены отправьте /cancel."
     )
     await callback.answer()
@@ -125,13 +140,13 @@ async def finish_order(message: Message, state: FSMContext, contact: str):
     username = f"@{user.username}" if user.username else "не указан"
     full_name = " ".join(x for x in [user.first_name, user.last_name] if x) or "не указано"
 
-    text = (
-        "🆕 <b>Новая заявка</b>\n\n"
-        f"🧩 <b>Услуга:</b> {escape_html(data.get('service', 'Не указана'))}\n"
-        f"📝 <b>Описание:</b> {escape_html(data.get('details', ''))}\n"
-        f"📞 <b>Контакт:</b> {escape_html(contact)}\n\n"
-        f"👤 <b>Клиент:</b> {escape_html(full_name)}\n"
-        f"🔗 <b>Telegram:</b> {escape_html(username)}\n"
+    order_text = (
+        "🆕 <b>Новая заявка</b>\\n\\n"
+        f"🧩 <b>Услуга:</b> {escape_html(data.get('service', 'Не указана'))}\\n"
+        f"📝 <b>Описание:</b> {escape_html(data.get('details', ''))}\\n"
+        f"📞 <b>Контакт:</b> {escape_html(contact)}\\n\\n"
+        f"👤 <b>Клиент:</b> {escape_html(full_name)}\\n"
+        f"🔗 <b>Telegram:</b> {escape_html(username)}\\n"
         f"🆔 <b>ID:</b> <code>{user.id}</code>"
     )
     keyboard = InlineKeyboardMarkup(inline_keyboard=[
@@ -141,7 +156,7 @@ async def finish_order(message: Message, state: FSMContext, contact: str):
         ]
     ])
     try:
-        await bot.send_message(ADMIN_ID, text, reply_markup=keyboard, parse_mode="HTML")
+        await bot.send_message(ADMIN_ID, order_text, reply_markup=keyboard, parse_mode="HTML")
     except Exception:
         logger.exception("Could not deliver order to admin")
         await message.answer(
@@ -159,8 +174,12 @@ async def finish_order(message: Message, state: FSMContext, contact: str):
 
 
 def escape_html(value: str) -> str:
-    return (value.replace("&", "&amp;").replace("<", "&lt;")
-            .replace(">", "&gt;").replace('"', "&quot;"))
+    return (
+        value.replace("&", "&amp;")
+        .replace("<", "&lt;")
+        .replace(">", "&gt;")
+        .replace('"', "&quot;")
+    )
 
 
 @dp.callback_query(F.data.startswith("order:"))
@@ -185,10 +204,7 @@ async def handle_order_action(callback: CallbackQuery):
         logger.info("Could not notify client %s", client_id)
     try:
         await callback.message.edit_reply_markup(reply_markup=None)
-        await callback.message.reply(
-            admin_status,
-            parse_mode=None,
-        )
+        await callback.message.reply(admin_status, parse_mode=None)
     except TelegramBadRequest:
         pass
     await callback.answer("Статус обновлён.")
@@ -199,9 +215,38 @@ async def fallback(message: Message):
     await message.answer("Чтобы оформить заявку, отправьте /start.")
 
 
-async def main():
-    await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+async def health(request: web.Request) -> web.Response:
+    return web.json_response({"status": "ok"})
+
+
+async def on_startup(bot: Bot):
+    webhook_url = f"{BASE_WEBHOOK_URL}{WEBHOOK_PATH}"
+    await bot.set_webhook(
+        url=webhook_url,
+        secret_token=WEBHOOK_SECRET,
+        allowed_updates=dp.resolve_used_update_types(),
+        drop_pending_updates=False,
+    )
+    logger.info("Webhook registered: %s", webhook_url)
+
+
+def main():
+    app = web.Application()
+    app.router.add_get("/", health)
+    app.router.add_get("/health", health)
+
+    webhook_handler = SimpleRequestHandler(
+        dispatcher=dp,
+        bot=bot,
+        secret_token=WEBHOOK_SECRET,
+    )
+    webhook_handler.register(app, path=WEBHOOK_PATH)
+
+    dp.startup.register(on_startup)
+    setup_application(app, dp, bot=bot)
+
+    web.run_app(app, host="0.0.0.0", port=PORT)
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main()
