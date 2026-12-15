@@ -9,4 +9,4 @@ services:
       - key: BOT_TOKEN
         sync: false
       - key: ADMIN_ID
-        value: "1837590993"
+        sync: false
