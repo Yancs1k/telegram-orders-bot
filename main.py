@@ -28,10 +28,14 @@ ADMIN_ID = int(ADMIN_ID_VALUE)
 if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN is missing. Add it to the hosting service environment variables.")
 
-# Render provides the public HTTPS address automatically for Web Services.
+# Render and Railway provide a public HTTPS domain for web services.
 BASE_WEBHOOK_URL = os.getenv("RENDER_EXTERNAL_URL", "").rstrip("/")
+if not BASE_WEBHOOK_URL:
+    railway_domain = os.getenv("RAILWAY_PUBLIC_DOMAIN", "").strip()
+    if railway_domain:
+        BASE_WEBHOOK_URL = railway_domain if railway_domain.startswith("https://") else f"https://{railway_domain}"
 if not BASE_WEBHOOK_URL.startswith("https://"):
-    raise RuntimeError("RENDER_EXTERNAL_URL is missing. Deploy this bot as a Render Web Service.")
+    raise RuntimeError("Public HTTPS domain is missing. Add a public domain to your hosting service.")
 
 WEBHOOK_PATH = "/telegram-webhook"
 # A fresh secret is generated on each start and registered with Telegram.
